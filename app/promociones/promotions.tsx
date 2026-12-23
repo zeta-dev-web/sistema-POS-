@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { saveOffer } from "@/app/actions/promotions";
 import { money } from "@/lib/format";
 import { labels, caption, offerPrice, type Offer } from "@/lib/promotions";
@@ -47,8 +47,18 @@ export function Promotions({
   const [draft, set] = useState<Row | null>(initial ? blank(initial) : null);
   const [filter, setFilter] = useState("Todas");
   const [query, search] = useState("");
+  const [removing, setRemoving] = useState<Row | null>(null);
   const [error, fail] = useState("");
   const [pending, start] = useTransition();
+
+  useEffect(() => {
+    if (!removing) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRemoving(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [removing]);
   const prices = Object.fromEntries(products.map((p) => [p.id, p.price]));
   const byId = new Map(products.map((p) => [p.id, p]));
   const describe = (p: Offer) =>
@@ -461,16 +471,7 @@ export function Promotions({
                 <button
                   disabled={pending}
                   className={button + " text-danger"}
-                  onClick={() => {
-                    if (
-                      confirm(
-                        "¿Quitar " +
-                          p.name +
-                          "? Las ventas anteriores se conservan.",
-                      )
-                    )
-                      save(p, true);
-                  }}
+                  onClick={() => setRemoving(p)}
                 >
                   Quitar
                 </button>
@@ -479,6 +480,47 @@ export function Promotions({
           );
         })}
       </div>
+      {removing ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="quitar-promocion-titulo"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-ink/50 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setRemoving(null);
+          }}
+        >
+          <div className="chunky w-full max-w-md rounded-2xl bg-white p-6">
+            <h2 id="quitar-promocion-titulo" className="text-xl font-black">
+              ¿Quitar {removing.name}?
+            </h2>
+            <p className="mt-2 font-semibold text-ink-2">
+              Las ventas anteriores se conservan.
+            </p>
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                autoFocus
+                className="btn btn-ghost h-12 px-5 text-base"
+                disabled={pending}
+                onClick={() => setRemoving(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                className="btn btn-danger h-12 px-5 text-base"
+                disabled={pending}
+                onClick={() => {
+                  const target = removing;
+                  setRemoving(null);
+                  save(target, true);
+                }}
+              >
+                {pending ? "Quitando…" : "Quitar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </main>
   );
 }
