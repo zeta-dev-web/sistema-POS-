@@ -3,8 +3,10 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { money } from "@/lib/format";
+import { Receipt, type ReceiptData } from "./receipt";
+export type { ReceiptData } from "./receipt";
 import { fromCents, parseAmount, toCents } from "@/lib/money";
-import type { PaymentMethod, ProductDTO, TenantDTO } from "@/lib/types";
+import type { ProductDTO, TenantDTO } from "@/lib/types";
 
 import { applyKey, Button, cx, Keypad, Overlay, OverlayHeader } from "./ui";
 
@@ -267,18 +269,6 @@ export function TransferSheet({
 /* 3. Comprobante                                                      */
 /* ------------------------------------------------------------------ */
 
-export type ReceiptData = {
-  number: number | null;
-  total: number;
-  method: PaymentMethod;
-  cashReceived: number | null;
-  changeGiven: number | null;
-  paidAt: string;
-  transferRef: string | null;
-  queued: boolean;
-  sessionOpened: boolean;
-};
-
 export function ReceiptSheet({
   receipt,
   tenantName,
@@ -288,96 +278,18 @@ export function ReceiptSheet({
   tenantName: string;
   onClose: () => void;
 }) {
-  const methodLabel = receipt.method === "CASH" ? "EFECTIVO" : "TRANSFERENCIA";
-  const time = new Intl.DateTimeFormat("es-AR", {
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(new Date(receipt.paidAt));
-
   return (
     <Overlay label="Comprobante de venta">
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-5 overflow-y-auto px-4 py-6">
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-5 overflow-y-auto px-4 py-6">
         <div
           className={cx(
-            "pop-in chunky print-area w-full max-w-lg rounded-2xl bg-white p-6",
+            "pop-in chunky print-area mt-auto w-full max-w-lg shrink-0 rounded-2xl bg-white p-4 sm:p-6",
           )}
         >
-          <div className="flex items-center gap-3">
-            <span
-              aria-hidden
-              className={cx(
-                "flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-2xl font-black text-white",
-                receipt.queued ? "bg-cash" : "bg-ok",
-              )}
-            >
-              {receipt.queued ? "↻" : "✓"}
-            </span>
-            <div>
-              <p className="text-xl font-black leading-tight">
-                {receipt.queued ? "VENTA GUARDADA" : "VENTA COBRADA"}
-              </p>
-              <p className="text-sm font-semibold text-ink-2">
-                {receipt.queued
-                  ? "Sin internet: se envía sola cuando vuelva la conexión."
-                  : receipt.sessionOpened
-                    ? "Se abrió la caja con esta venta."
-                    : "Pago registrado"}
-              </p>
-            </div>
-          </div>
-
-          <hr className="my-4 border-t-2 border-dashed border-ink/30" />
-
-          <div className="flex items-baseline justify-between gap-3 text-sm font-bold text-ink-2">
-            <span>{tenantName}</span>
-            <span className="tnum">
-              {receipt.number === null ? "TICKET PENDIENTE" : `Ticket #${String(receipt.number).padStart(4, "0")}`}
-            </span>
-          </div>
-
-          <p className="mt-3 text-xs font-black tracking-[0.2em] text-ink-2 uppercase">Total</p>
-          <p className="tnum text-5xl font-black leading-none sm:text-6xl">{money(receipt.total)}</p>
-
-          <dl className="mt-4 grid gap-2 text-base">
-            <div className="flex justify-between gap-4 border-t border-ink/15 pt-2">
-              <dt className="font-semibold text-ink-2">Forma de pago</dt>
-              <dd className="font-black">{methodLabel}</dd>
-            </div>
-            {receipt.method === "CASH" && receipt.cashReceived !== null ? (
-              <>
-                <div className="flex justify-between gap-4 border-t border-ink/15 pt-2">
-                  <dt className="font-semibold text-ink-2">Paga con</dt>
-                  <dd className="tnum font-black">{money(receipt.cashReceived)}</dd>
-                </div>
-                <div className="flex justify-between gap-4 border-t border-ink/15 pt-2">
-                  <dt className="font-semibold text-ink-2">Vuelto</dt>
-                  <dd className="tnum font-black">{money(receipt.changeGiven ?? 0)}</dd>
-                </div>
-              </>
-            ) : null}
-            {receipt.method === "TRANSFER" ? (
-              <div className="flex justify-between gap-4 border-t border-ink/15 pt-2">
-                <dt className="font-semibold text-ink-2">Comprobante</dt>
-                <dd className="font-black">{receipt.transferRef ?? "Confirmado a mano"}</dd>
-              </div>
-            ) : null}
-            <div className="flex justify-between gap-4 border-t border-ink/15 pt-2">
-              <dt className="font-semibold text-ink-2">Fecha</dt>
-              <dd className="font-black">{time}</dd>
-            </div>
-          </dl>
-
-          {receipt.method === "TRANSFER" && !receipt.queued ? (
-            <p className="mt-4 rounded-lg bg-paper-2 p-2 text-xs font-semibold text-ink-2">
-              Queda en revisión para el cruce nocturno con el extracto de Mercado Pago.
-            </p>
-          ) : null}
+          <Receipt receipt={receipt} tenantName={tenantName} />
         </div>
 
-        <div className="no-print flex w-full max-w-lg flex-col gap-3 sm:flex-row-reverse">
+        <div className="no-print mb-auto flex w-full max-w-lg shrink-0 flex-col gap-3 sm:flex-row-reverse">
           <Button variant="ok" onClick={onClose} className="h-20 flex-1 text-2xl">
             NUEVA VENTA
           </Button>

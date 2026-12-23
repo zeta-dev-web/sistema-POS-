@@ -36,6 +36,8 @@ export type CartLine = {
 export type PaymentMethod = "CASH" | "TRANSFER";
 
 export type SalePayload = {
+  catalogId?: string;
+  offline?: boolean;
   clientId: string;
   /**
    * Momento exacto en que se cobró (ISO). Viaja con la venta a la cola, así

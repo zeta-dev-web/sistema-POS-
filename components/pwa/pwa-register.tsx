@@ -3,8 +3,7 @@
 import { useEffect } from "react";
 
 /**
- * Registra el service worker (`public/sw.js`), que es lo que permite abrir la
- * caja sin internet y guardar las pantallas ya visitadas.
+ * Guarda recursos públicos de la aplicación instalada.
  *
  * En desarrollo no se registra: cachearía HTML viejo y pelearía con el recargado
  * automático de Next.

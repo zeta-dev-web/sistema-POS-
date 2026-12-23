@@ -7,7 +7,7 @@ import { getLowStockAlerts } from "@/app/actions/alerts";
 import { formatQuantity } from "@/lib/money";
 import type { LowStockItem } from "@/lib/types";
 
-const REFRESH_MS = 60_000;
+const REFRESH_MS = 60 * 60 * 1_000;
 
 export function StockAlertsBell() {
   const [items, setItems] = useState<LowStockItem[]>([]);
@@ -23,7 +23,7 @@ export function StockAlertsBell() {
     }
   }, []);
 
-  // Se actualiza al entrar, cada minuto y al volver a la pestaña.
+  // Se actualiza al entrar, cada hora y al volver a la pestaña.
   useEffect(() => {
     void refresh();
     const timer = window.setInterval(() => void refresh(), REFRESH_MS);

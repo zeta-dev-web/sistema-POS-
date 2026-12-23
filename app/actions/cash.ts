@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export type CloseCashResult =
@@ -19,8 +20,9 @@ export type CloseCashResult =
  * entrar nadie más.
  */
 export async function closeCashSession(): Promise<CloseCashResult> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return { ok: false, error: "No hay comercio configurado." };
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const session = await prisma.cashSession.findFirst({
     where: { tenantId: tenant.id, status: "OPEN" },
@@ -46,17 +48,14 @@ export async function closeCashSession(): Promise<CloseCashResult> {
   if (count === 0) return { ok: false, error: "La caja no tiene ventas todavía." };
 
   const closedAt = new Date();
-  const user = await prisma.user.findFirst({
-    where: { tenantId: tenant.id, active: true },
-    orderBy: { createdAt: "asc" },
-  });
+
 
   await prisma.cashSession.update({
     where: { id: session.id },
     data: {
       status: "CLOSED",
       closedAt,
-      closedBy: user?.id ?? null,
+      closedBy: user.id,
       totalCash: cash.toFixed(2),
       totalTransfer: transfer.toFixed(2),
       saleCount: count,

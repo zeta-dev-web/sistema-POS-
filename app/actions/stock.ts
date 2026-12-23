@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseAmount } from "@/lib/money";
 import type { FormState } from "@/lib/types";
@@ -57,17 +58,12 @@ function parseProduct(formData: FormData): { input: ProductInput } | { error: st
   };
 }
 
-async function currentUserForTenant(tenantId: string) {
-  return prisma.user.findFirst({
-    where: { tenantId, active: true },
-    orderBy: [{ role: "asc" }, { createdAt: "asc" }],
-  });
-}
 
 /** Alta de producto con stock inicial. */
 export async function createProduct(_prev: FormState, formData: FormData): Promise<FormState> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return { error: "No hay comercio configurado." };
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const parsed = parseProduct(formData);
   if ("error" in parsed) return parsed;
@@ -76,7 +72,7 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
   const stock = rawStock ? parseAmount(rawStock) : 0;
   if (stock === null || stock < 0) return { error: "La cantidad inicial no puede ser negativa." };
 
-  const user = await currentUserForTenant(tenant.id);
+
 
   try {
     await prisma.$transaction(async (tx) => {
@@ -101,7 +97,7 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
             delta: stock.toFixed(3),
             reason: "ALTA",
             note: "Stock inicial",
-            userId: user?.id ?? "system",
+            userId: user.id,
           },
         });
       }
@@ -120,8 +116,9 @@ export async function createProduct(_prev: FormState, formData: FormData): Promi
 
 /** Edición de datos del producto. El stock se mueve aparte, con adjustStock. */
 export async function updateProduct(_prev: FormState, formData: FormData): Promise<FormState> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return { error: "No hay comercio configurado." };
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const id = text(formData, "id", 40);
   if (!id) return { error: "Falta el producto." };
@@ -159,8 +156,9 @@ export async function updateProduct(_prev: FormState, formData: FormData): Promi
 
 /** Ajuste manual de stock: agrega, quita o fija la cantidad. */
 export async function adjustStock(_prev: FormState, formData: FormData): Promise<FormState> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return { error: "No hay comercio configurado." };
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const id = text(formData, "productId", 40);
   const mode = text(formData, "mode", 10);
@@ -186,7 +184,7 @@ export async function adjustStock(_prev: FormState, formData: FormData): Promise
   const delta = next - current;
   if (Math.abs(delta) < 0.0005) return { ok: true };
 
-  const user = await currentUserForTenant(tenant.id);
+
 
   await prisma.$transaction(async (tx) => {
     await tx.product.update({
@@ -200,7 +198,7 @@ export async function adjustStock(_prev: FormState, formData: FormData): Promise
         delta: delta.toFixed(3),
         reason: mode === "SET" ? "ADJUSTMENT" : "MANUAL",
         note,
-        userId: user?.id ?? "system",
+        userId: user.id,
       },
     });
   });
@@ -212,7 +210,8 @@ export async function adjustStock(_prev: FormState, formData: FormData): Promise
 
 /** Baja lógica: deja de aparecer en el POS sin borrar el historial. */
 export async function toggleProductActive(formData: FormData): Promise<void> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
+  const user = await requireAdmin();
+  const { tenant } = user;
   if (!tenant) return;
 
   const id = text(formData, "productId", 40);

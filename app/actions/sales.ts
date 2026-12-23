@@ -1,5 +1,8 @@
 "use server";
 
+import { priceCart, type Catalog } from "@/lib/promotions";
+import { catalogFor } from "@/lib/catalog";
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { fromCents, lineTotalCents, sumCents, toCents } from "@/lib/money";
 import type { SalePayload, SaleResult } from "@/lib/types";
@@ -47,6 +50,8 @@ function resolvePaidAt(value: unknown, now: Date): Date {
  * Si no hay un turno de caja abierto, lo abre esta misma venta.
  */
 export async function registerSale(payload: SalePayload): Promise<SaleResult> {
+  const seller = await requireAdmin();
+  const { tenant } = seller;
   if (!payload || typeof payload !== "object") return bad("Datos inválidos.");
 
   const clientId = typeof payload.clientId === "string" ? payload.clientId : "";
@@ -62,7 +67,7 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
   if (payload.items.length > MAX_LINES) return bad("Demasiados ítems en una sola venta.");
 
   // --- Idempotencia: ¿ya se registró esta venta? -------------------------
-  const previous = await prisma.sale.findUnique({ where: { clientId } });
+  const previous = await prisma.sale.findUnique({ where: { clientId, tenantId: tenant.id } });
   if (previous) {
     return {
       ok: true,
@@ -74,22 +79,6 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
       paidAt: (previous.paidAt ?? previous.createdAt).toISOString(),
     };
   }
-
-  // --- Comercio y usuarios ----------------------------------------------
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return bad("No hay comercio configurado. Corré el seed.");
-
-  const [cashier, owner] = await Promise.all([
-    prisma.user.findFirst({ where: { tenantId: tenant.id, role: "CASHIER", active: true } }),
-    prisma.user.findFirst({ where: { tenantId: tenant.id, role: "OWNER", active: true } }),
-  ]);
-
-  const seller = cashier ?? owner;
-  if (!seller) return bad("No hay usuarios configurados. Corré el seed.");
-
-  // Sin login todavía: quien confirma la transferencia queda registrado como
-  // el dueño. Cuando entre la autenticación (Fase 1) se usa la sesión real.
-  const confirmer = owner ?? seller;
 
   // --- Productos y cantidades -------------------------------------------
   const requested = new Map<string, number>();
@@ -108,9 +97,17 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
 
   if (products.length !== requested.size) return bad("Un producto ya no existe. Volvé a cargarlo.");
 
+  const historical = payload.offline && payload.catalogId
+    ? await prisma.pricingCatalog.findFirst({where:{tenantId:tenant.id,id:payload.catalogId}})
+    : null;
+  if (payload.offline && payload.catalogId && !historical) return bad("No se encontró el catálogo del cobro. Revisá la venta pendiente.");
+  const catalog = historical ? {id:historical.id,...(historical.data as Catalog)}
+    : await catalogFor(tenant.id,await prisma.product.findMany({where:{tenantId:tenant.id,active:true},select:{id:true,price:true,unit:true}}));
+  if (products.some(p=>!Object.hasOwn(catalog.prices,p.id) || (p.unit==="UNIT" && !Number.isInteger(requested.get(p.id))) || requested.get(p.id)!>MAX_QUANTITY))
+    return bad("Producto inactivo o cantidad inválida.");
   const lines = products.map((product) => {
     const quantity = requested.get(product.id) ?? 0;
-    const unitPriceCents = toCents(Number(product.price));
+    const unitPriceCents = toCents(catalog.prices[product.id]);
     return {
       product,
       quantity,
@@ -130,8 +127,15 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
 
   // --- Totales -----------------------------------------------------------
   const subtotalCents = sumCents(lines.map((line) => line.totalCents));
-  const totalCents = subtotalCents;
+  let quote: ReturnType<typeof priceCart>;
+  try {
+    quote = priceCart(lines.map(l=>({productId:l.product.id,price:catalog.prices[l.product.id],quantity:l.quantity})), catalog.offers);
+  } catch { return bad("Demasiadas combinaciones de promociones. Dividí la venta."); }
+  const totalCents = quote.total;
+  if (!Number.isFinite(payload.expectedTotal)) return bad("Total inválido.");
 
+  if (payload.catalogId && payload.catalogId !== catalog.id)
+    return bad("Cambiaron los precios o promociones. Revisá la venta.", fromCents(totalCents));
   if (Math.abs(fromCents(totalCents) - Number(payload.expectedTotal ?? 0)) > 0.009) {
     return bad("Los precios cambiaron. Revisá el total antes de cobrar.", fromCents(totalCents));
   }
@@ -196,12 +200,14 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
           status: "PAID",
           paymentMethod: payload.paymentMethod,
           subtotal: fromCents(subtotalCents).toFixed(2),
-          discount: "0.00",
+          catalogId: catalog.id,
+          discount: fromCents(quote.discount).toFixed(2),
+          promotions: {create:quote.applied.map(a=>({...a,discount:fromCents(a.discount).toFixed(2),net:fromCents(a.net).toFixed(2)}))},
           total: fromCents(totalCents).toFixed(2),
           cashReceived: cashReceivedCents === null ? null : fromCents(cashReceivedCents).toFixed(2),
           changeGiven: changeCents === null ? null : fromCents(changeCents).toFixed(2),
           transferRef,
-          transferConfirmedBy: payload.paymentMethod === "TRANSFER" ? confirmer.id : null,
+          transferConfirmedBy: payload.paymentMethod === "TRANSFER" ? seller.id : null,
           transferConfirmedAt: payload.paymentMethod === "TRANSFER" ? paidAt : null,
           reconciliation: payload.paymentMethod === "CASH" ? "MATCHED" : "PENDING",
           paidAt,
@@ -212,17 +218,19 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
               description: line.product.name,
               quantity: line.quantity.toFixed(3),
               unitPrice: fromCents(line.unitPriceCents).toFixed(2),
-              total: fromCents(line.totalCents).toFixed(2),
+              discount: fromCents(quote.discounts[line.product.id] ?? 0).toFixed(2),
+              total: fromCents(line.totalCents - (quote.discounts[line.product.id] ?? 0)).toFixed(2),
             })),
           },
         },
       });
 
       for (const line of lines) {
-        await tx.product.update({
-          where: { id: line.product.id },
+        const updated = await tx.product.updateMany({
+          where: { id: line.product.id,tenantId:tenant.id,...(line.product.unit==="UNIT"?{stock:{gte:line.quantity}}:{}) },
           data: { stock: { decrement: line.quantity } },
         });
+        if (!updated.count) throw new Error("STOCK_CHANGED");
         await tx.stockMovement.create({
           data: {
             tenantId: tenant.id,
@@ -248,9 +256,10 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
       paidAt: paidAt.toISOString(),
     };
   } catch (error) {
+    if (error instanceof Error && error.message==="STOCK_CHANGED") return bad("El stock cambió. Revisá las cantidades.");
     // Otra pestaña/caja ganó la carrera con el mismo clientId.
     if ((error as { code?: string }).code === "P2002") {
-      const existing = await prisma.sale.findUnique({ where: { clientId } });
+      const existing = await prisma.sale.findUnique({ where: { clientId,tenantId:tenant.id } });
       if (existing) {
         return {
           ok: true,

@@ -41,6 +41,8 @@ enum Reconciliation {
 }
 
 model Tenant {
+  promotions Promotion[]
+  catalogs PricingCatalog[]
   id            String   @id @default(cuid())
   name          String
   cuit          String?
@@ -62,7 +64,18 @@ model Tenant {
   cashSessions CashSession[]
 }
 
+model LoginSession {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+  @@index([userId])
+}
+
 model User {
+  loginSessions LoginSession[]
   id           String   @id @default(cuid())
   tenantId     String
   tenant       Tenant   @relation(fields: [tenantId], references: [id])
@@ -82,6 +95,7 @@ model User {
 }
 
 model Product {
+  promotionParts PromotionPart[]
   id          String   @id @default(cuid())
   tenantId    String
   tenant      Tenant   @relation(fields: [tenantId], references: [id])
@@ -104,6 +118,8 @@ model Product {
 }
 
 model Sale {
+  promotions SalePromotion[]
+  catalogId String?
   id String @id @default(cuid())
 
   /// UUID generado en el navegador. Hace idempotente el reintento offline:
@@ -155,6 +171,7 @@ model Sale {
 }
 
 model SaleItem {
+  discount Decimal @default(0) @db.Decimal(12, 2)
   id          String   @id @default(cuid())
   saleId      String
   sale        Sale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
@@ -216,4 +233,61 @@ model CashSession {
 
   @@index([tenantId, status])
   @@index([tenantId, openedAt])
+}
+
+enum PromotionKind {
+  PERCENT
+  PRICE
+  PACK
+  COMBO
+  BULK
+}
+
+model Promotion {
+  id String @id @default(cuid())
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  name String
+  kind PromotionKind
+  value Decimal @db.Decimal(12, 2)
+  active Boolean @default(true)
+  archived Boolean @default(false)
+  updatedAt DateTime @updatedAt
+  parts PromotionPart[]
+  sales SalePromotion[]
+  @@index([tenantId, archived, active])
+}
+
+model PromotionPart {
+  promotionId String
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  productId String
+  product Product @relation(fields: [productId], references: [id])
+  quantity Int
+  @@id([promotionId, productId])
+  @@index([productId])
+}
+
+// Una versión por conjunto de precios y ofertas, compartida entre ventas.
+model PricingCatalog {
+  id String @id
+  tenantId String
+  tenant Tenant @relation(fields: [tenantId], references: [id])
+  data Json
+  createdAt DateTime @default(now())
+  @@index([tenantId, createdAt])
+}
+
+model SalePromotion {
+  saleId String
+  sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  promotionId String
+  promotion Promotion @relation(fields: [promotionId], references: [id])
+  name String
+  applications Int
+  discount Decimal @db.Decimal(12, 2)
+  net Decimal @db.Decimal(12, 2)
+  detail Json
+  @@id([saleId, promotionId])
+  @@index([promotionId])
 }

@@ -136,7 +136,7 @@ async function runFlush(): Promise<SyncOutcome> {
 
   for (const sale of queue) {
     try {
-      const result = await registerSale(sale);
+      const result = await registerSale({ ...sale, offline: true });
       serverResponded = true;
       if (result.ok) {
         removeFromOutbox(sale.clientId);

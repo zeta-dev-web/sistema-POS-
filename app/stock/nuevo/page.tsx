@@ -1,22 +1,21 @@
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
-import { SetupNotice } from "@/components/pos/setup-notice";
 import { ProductForm } from "@/components/stock/product-form";
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
 export default async function NuevoProductoPage() {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
+  const user = await requireAdmin();
+  const { tenant } = user;
 
-  if (!tenant) {
-    return <SetupNotice title="Falta configurar el comercio" detail="Corré el seed para crear el almacén." />;
-  }
+
 
   return (
     <div className="relative z-10 flex min-h-dvh flex-col">
-      <AppHeader tenantName={tenant.name} />
+      <AppHeader expiresAt={user.expiresAt} tenantName={tenant.name} />
 
       <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-6 sm:px-6">
         <Link href="/stock" className="text-sm font-black text-ink-2 underline underline-offset-4">

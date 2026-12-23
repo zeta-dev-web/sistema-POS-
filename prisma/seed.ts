@@ -1,3 +1,4 @@
+import { randomBytes, scryptSync } from "node:crypto";
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "../app/generated/prisma/client";
@@ -23,14 +24,13 @@ const users = [
     name: "Administrador",
     role: "OWNER" as const,
   },
-  {
-    email: "vendedor@almacen.local",
-    name: "Vendedor",
-    role: "CASHIER" as const,
-  },
 ];
 
 async function main() {
+  const password = process.env.POS_ADMIN_PASSWORD;
+  if (password && password.length < 12) throw new Error("Usá al menos 12 caracteres.");
+  const salt = randomBytes(16).toString("hex");
+  const passwordHash = password ? ["scrypt", salt, scryptSync(password, salt, 64).toString("hex")].join("$") : null;
   const tenant = await prisma.tenant.upsert({
     where: { id: TENANT_ID },
     update: { name: "ALMACEN" },
@@ -41,21 +41,21 @@ async function main() {
   });
 
   for (const user of users) {
-    await prisma.user.upsert({
+    const admin = await prisma.user.upsert({
       where: { tenantId_email: { tenantId: tenant.id, email: user.email } },
-      update: {
-        name: user.name,
-        role: user.role,
-        active: true,
-      },
+      update: {},
       create: {
         tenantId: tenant.id,
+        passwordHash,
         ...user,
       },
     });
+    if (!admin.passwordHash && passwordHash) {
+      await prisma.user.update({ where: { id: admin.id }, data: { passwordHash } });
+    }
   }
 
-  console.log(`Seed listo: ${tenant.name}, 1 administrador, 1 vendedor y sin productos.`);
+  console.log(`Seed listo: ${tenant.name}, administrador sin productos.`);
 }
 
 main()

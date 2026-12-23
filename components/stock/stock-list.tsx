@@ -18,6 +18,7 @@ export type StockListItem = {
   stock: number;
   minStock: number;
   active: boolean;
+  offered: boolean;
 };
 
 function normalize(text: string): string {
@@ -149,7 +150,7 @@ export function StockList({
                 >
                   <div className="min-w-[12rem] flex-1">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-base font-black">{product.name}</span>
+                      <span className="text-base font-black">{product.name} {product.offered && <span className="text-xs font-black text-ok">PROMO</span>}</span>
                       {!product.active ? (
                         <span className="rounded bg-ink/10 px-1.5 py-0.5 text-[10px] font-black tracking-wide uppercase">
                           Inactivo

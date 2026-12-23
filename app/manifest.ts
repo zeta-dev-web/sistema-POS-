@@ -1,9 +1,6 @@
 import type { MetadataRoute } from "next";
 
-/**
- * Manifest de la PWA: permite instalar el POS como aplicación y abrirlo sin
- * internet (el service worker de `public/sw.js` cachea la pantalla de cobro).
- */
+
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "ALMACEN",

@@ -1,12 +1,12 @@
 const STEPS = [
   {
-    command: "DATABASE_URL en .env local o variables de Render",
-    note: "Configura la conexión a Neon.",
+    command: "DATABASE_URL en el .env del servicio",
+    note: "Configura la conexión a PostgreSQL en la VPS.",
   },
   { command: "pnpm db:push", note: "Crea las tablas." },
   {
     command: "pnpm db:seed",
-    note: "Crea ALMACEN con un administrador y un vendedor.",
+    note: "Crea ALMACEN con un administrador.",
   },
   {
     command: "pnpm db:seed:products",
@@ -39,7 +39,7 @@ export function SetupNotice({ title, detail }: { title: string; detail: string }
       </ol>
 
       <p className="text-sm font-semibold text-ink-2">
-        Después recargá esta página. En producción, cargá <code>DATABASE_URL</code> en las variables de Render.
+        Después recargá esta página. <code>DATABASE_URL</code> debe apuntar a PostgreSQL en la VPS.
       </p>
     </main>
   );

@@ -1,5 +1,6 @@
 "use server";
 
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import type { LowStockItem } from "@/lib/types";
 
@@ -8,8 +9,9 @@ import type { LowStockItem } from "@/lib/types";
  * primero los que están más lejos del mínimo.
  */
 export async function getLowStockAlerts(): Promise<LowStockItem[]> {
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) return [];
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const products = await prisma.product.findMany({
     where: { tenantId: tenant.id, active: true },

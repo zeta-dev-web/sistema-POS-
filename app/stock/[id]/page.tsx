@@ -3,12 +3,12 @@ import { notFound } from "next/navigation";
 
 import { toggleProductActive } from "@/app/actions/stock";
 import { AppHeader } from "@/components/app-header";
-import { SetupNotice } from "@/components/pos/setup-notice";
 import { ProductForm } from "@/components/stock/product-form";
 import { StockAdjustForm } from "@/components/stock/stock-adjust-form";
 import { humanDate, humanTime } from "@/lib/dates";
 import { money } from "@/lib/format";
 import { formatQuantity } from "@/lib/money";
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -36,10 +36,9 @@ export default async function EditarProductoPage({
   const { id } = await params;
   const { page: pageParam } = await searchParams;
 
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) {
-    return <SetupNotice title="Falta configurar el comercio" detail="Corré el seed para crear el almacén." />;
-  }
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const product = await prisma.product.findFirst({ where: { id, tenantId: tenant.id } });
   if (!product) notFound();
@@ -63,12 +62,13 @@ export default async function EditarProductoPage({
 
   return (
     <div className="relative z-10 flex min-h-dvh flex-col">
-      <AppHeader tenantName={tenant.name} />
+      <AppHeader expiresAt={user.expiresAt} tenantName={tenant.name} />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
         <Link href="/stock" className="text-sm font-black text-ink-2 underline underline-offset-4">
           ← Volver a stock
         </Link>
+        {product.active && <Link className="ml-4 text-sm font-bold text-ok underline" href={"/promociones?producto="+product.id}>+ Crear promoción</Link>}
 
         <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div>

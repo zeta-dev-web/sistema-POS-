@@ -13,14 +13,17 @@ import { cx } from "./pos/ui";
 const LINKS = [
   { href: "/", label: "Cobrar" },
   { href: "/stock", label: "Stock" },
+  { href: "/promociones", label: "Promociones" },
   { href: "/reportes", label: "Reportes" },
 ];
 
 export function AppHeader({
+  expiresAt,
   tenantName,
   children,
   menuChildren,
 }: {
+  expiresAt: number;
   tenantName: string;
   children?: ReactNode;
   /** Contenido extra del menú mobile; por defecto usa `children`. */
@@ -29,6 +32,35 @@ export function AppHeader({
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
   const { online } = useSyncState();
+
+  useEffect(() => {
+    const lock = () => window.location.replace("/login");
+    const timer = window.setTimeout(lock, Math.max(0, expiresAt - Date.now()));
+    function onStorage(event: StorageEvent) {
+      if (event.key === "pos.logout") lock();
+    }
+    function onShow(event: PageTransitionEvent) {
+      if (event.persisted || Date.now() >= expiresAt) lock();
+    }
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("pageshow", onShow);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onShow);
+    };
+  }, [expiresAt]);
+
+  const logout = (
+    <form method="post" action="/sesion" onSubmit={() => {
+      try { localStorage.setItem("pos.logout", String(Date.now())); } catch {}
+    }}>
+      <input type="hidden" name="action" value="logout" />
+      <button className="rounded-lg border-2 border-ink bg-white px-3 py-2 text-sm font-bold hover:bg-paper-2" aria-label="Cerrar sesión">
+        Salir
+      </button>
+    </form>
+  );
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -57,9 +89,9 @@ export function AppHeader({
         navegación queda siempre centrada. En mobile se reemplaza por el
         nombre y un botón de menú, para ganar altura.
       */}
-      <div className="flex items-center justify-between gap-3 md:grid md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
+      <div className="flex items-center justify-between gap-3 xl:grid xl:grid-cols-[auto_auto_1fr]">
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-          <span className="truncate text-lg leading-none font-black tracking-tight sm:text-xl md:text-2xl">
+          <span className="truncate text-lg leading-none font-black tracking-tight sm:text-xl xl:text-2xl">
             {tenantName}
           </span>
           <span className="shrink-0 rounded-md bg-ink px-1.5 py-0.5 text-[9px] font-black tracking-widest text-paper uppercase sm:px-2 sm:py-1 sm:text-[10px]">
@@ -69,7 +101,7 @@ export function AppHeader({
 
         <nav
           aria-label="Secciones"
-          className="hidden items-center gap-1 md:flex md:justify-self-center"
+          className="hidden items-center gap-1 xl:flex xl:justify-self-center"
         >
           {LINKS.map((link) => {
             const active = isActive(link.href);
@@ -91,22 +123,23 @@ export function AppHeader({
           })}
         </nav>
 
-        <div className="flex min-w-0 items-center gap-2 md:justify-self-end">
-          <div className="hidden min-w-0 flex-wrap items-center gap-3 text-xs font-semibold text-ink-2 md:flex">
+        <div className="flex min-w-0 items-center gap-2 xl:justify-self-end">
+          <div className="hidden min-w-0 flex-wrap items-center gap-3 text-xs font-semibold text-ink-2 xl:flex">
             {children}
           </div>
 
-          <div className="hidden md:block">
+          <div className="hidden xl:block">
             <SyncCenter />
           </div>
 
           <StockAlertsBell />
+          <div className="hidden xl:block">{logout}</div>
 
           <span
             role="status"
             aria-label={`Estado de conexión: ${online ? "conectado" : "sin conexión"}`}
             title={online ? "Conectado" : "Sin conexión"}
-            className="flex h-10 w-3 shrink-0 items-center justify-center md:hidden"
+            className="flex h-10 w-3 shrink-0 items-center justify-center xl:hidden"
           >
             <span
               aria-hidden
@@ -120,7 +153,7 @@ export function AppHeader({
             aria-label="Abrir menú"
             aria-expanded={menuOpen}
             aria-controls="mobile-menu"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-white text-lg font-black md:hidden"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border-2 border-ink bg-white text-lg font-black xl:hidden"
           >
             ☰
           </button>
@@ -128,7 +161,7 @@ export function AppHeader({
       </div>
 
       {menuOpen ? (
-        <div className="fixed inset-0 z-50 md:hidden">
+        <div className="fixed inset-0 z-50 xl:hidden">
           <button
             type="button"
             aria-label="Cerrar menú"
@@ -179,6 +212,7 @@ export function AppHeader({
               })}
             </nav>
 
+            <div className="mt-5">{logout}</div>
             <div className="mt-5">
               <SyncCenter variant="inline" />
             </div>

@@ -1,10 +1,14 @@
 import Link from "next/link";
 
 import { AppHeader } from "@/components/app-header";
-import { SetupNotice } from "@/components/pos/setup-notice";
+import type { ReceiptData } from "@/components/pos/receipt";
+import { SaleDialog } from "@/components/reportes/sale-dialog";
+import { formatQuantity, fromCents, lineTotalCents, toCents } from "@/lib/money";
+import type { Part } from "@/lib/promotions";
 import { CloseCash } from "@/components/reportes/close-cash";
 import { dayBounds, humanDate, humanTime, isValidISODate, shiftISO, todayISO } from "@/lib/dates";
 import { money } from "@/lib/format";
+import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
@@ -37,10 +41,9 @@ export default async function ReportesPage({
   const pageParam =
     Number.isInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1;
 
-  const tenant = await prisma.tenant.findFirst({ orderBy: { createdAt: "asc" } });
-  if (!tenant) {
-    return <SetupNotice title="Falta configurar el comercio" detail="Corré el seed para crear el almacén." />;
-  }
+  const user = await requireAdmin();
+  const { tenant } = user;
+
 
   const range = dayBounds(from, to);
 
@@ -87,7 +90,13 @@ export default async function ReportesPage({
     take: SALES_PER_PAGE,
     include: {
       user: { select: { name: true } },
-      _count: { select: { items: true } },
+      items: { select: {
+        id: true, productId: true, description: true, quantity: true, unitPrice: true,
+        total: true, product: { select: { unit: true } },
+      } },
+      promotions: { select: {
+        promotionId: true, name: true, applications: true, detail: true, net: true,
+      } },
     },
   });
 
@@ -138,7 +147,7 @@ export default async function ReportesPage({
 
   return (
     <div className="relative z-10 flex min-h-dvh flex-col">
-      <AppHeader tenantName={tenant.name} />
+      <AppHeader expiresAt={user.expiresAt} tenantName={tenant.name} />
 
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6">
         <p className="text-xs font-black tracking-[0.22em] text-ink-2 uppercase">Control</p>
@@ -311,37 +320,93 @@ export default async function ReportesPage({
             </p>
           ) : (
             <ul className="chunky mt-2 divide-y-2 divide-ink/10 overflow-hidden rounded-2xl bg-white">
-              {sales.map((sale) => (
-                <li
-                  key={sale.id}
-                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3"
-                >
-                  <div>
-                    <p className="text-sm font-black">
-                      #{String(sale.number).padStart(4, "0")}{" "}
-                      <span className="font-semibold text-ink-2">
-                        · {humanDate(sale.paidAt ?? sale.createdAt)}{" "}
-                        {humanTime(sale.paidAt ?? sale.createdAt)}
-                      </span>
-                    </p>
-                    <p className="text-xs font-semibold text-ink-2">
-                      <span
-                        className={
-                          sale.paymentMethod === "CASH"
-                            ? "font-black text-cash"
-                            : "font-black text-transfer"
-                        }
-                      >
-                        {METHOD_LABEL[sale.paymentMethod] ?? sale.paymentMethod}
-                      </span>
-                      {" · "}
-                      {sale._count.items} {sale._count.items === 1 ? "ítem" : "ítems"}
-                      {sale.user?.name ? ` · ${sale.user.name}` : ""}
-                    </p>
-                  </div>
-                  <p className="tnum text-lg font-black">{money(Number(sale.total))}</p>
-                </li>
-              ))}
+              {sales.map(sale => {
+                const date = sale.paidAt ?? sale.createdAt;
+                const method = METHOD_LABEL[sale.paymentMethod] ?? sale.paymentMethod;
+                const sold = new Map(sale.items.map(item => [item.productId, item]));
+                const used = new Map<string, number>();
+                const quantityLabel = (quantity: number, kg: boolean) =>
+                  formatQuantity(quantity) + (kg ? " kg de " : " × ");
+
+                // Usar los importes y componentes guardados al cobrar, aunque la promo haya cambiado.
+                const items: ReceiptData["items"] = [];
+                const rows = sale.promotions.map(p => {
+                  const parts = p.detail as Part[];
+                  const contents = parts.map(part => {
+                    used.set(part.productId, (used.get(part.productId) ?? 0) + part.quantity);
+                    const item = sold.get(part.productId);
+                    return quantityLabel(part.quantity, item?.product?.unit === "KG") +
+                      (item?.description ?? "Producto");
+                  });
+                  const weighted = parts.length === 1 && sold.get(parts[0].productId)?.product?.unit === "KG";
+                  items.push({
+                    key: "promo-" + p.promotionId,
+                    name: p.name,
+                    quantity: weighted ? parts[0].quantity : p.applications,
+                    unit: weighted ? "KG" : "UNIT",
+                    total: Number(p.net),
+                    promo: true,
+                  });
+                  return {
+                    id: "promo-" + p.promotionId,
+                    label: (p.applications > 1 ? p.applications + " × " : "") + p.name,
+                    amount: Number(p.net),
+                    contents,
+                  };
+                });
+                for (const item of sale.items) {
+                  const included = used.get(item.productId ?? "") ?? 0;
+                  const remaining = Number(item.quantity) - included;
+                  if (remaining <= 0) continue;
+                  const amount = included
+                    ? fromCents(lineTotalCents(toCents(Number(item.unitPrice)), remaining))
+                    : Number(item.total);
+                  items.push({
+                    key: item.id, name: item.description, quantity: remaining,
+                    unit: item.product?.unit ?? "UNIT", total: amount, promo: false,
+                  });
+                  rows.push({
+                    id: item.id,
+                    label: quantityLabel(remaining, item.product?.unit === "KG") + item.description,
+                    amount,
+                    contents: [],
+                  });
+                }
+                const countLabel = rows.length === 1 ? "1 ítem" : `${rows.length} ítems`;
+                return (
+                  <li key={sale.id}>
+                    <SaleDialog
+                      tenantName={tenant.name}
+                      receipt={{
+                        items, number: sale.number, total: Number(sale.total),
+                        method: sale.paymentMethod, paidAt: date.toISOString(),
+                        cashReceived: sale.cashReceived === null ? null : Number(sale.cashReceived),
+                        changeGiven: sale.changeGiven === null ? null : Number(sale.changeGiven),
+                        transferRef: sale.transferRef, queued: false,
+                      }}
+                      ticket={`#${String(sale.number).padStart(4, "0")}`}
+                      date={`${humanDate(date)} ${humanTime(date)}`}
+                      summary={[method, countLabel, sale.user?.name].filter(Boolean).join(" · ")}
+                      total={money(Number(sale.total))}
+                    >
+                      {rows.map(row => (
+                        <li key={row.id} className="py-4">
+                          <div className="flex items-baseline justify-between gap-3 font-bold">
+                            <span className="min-w-0 wrap-anywhere">
+                              {row.contents.length > 0 && <span className="mr-1 text-xs font-black text-ok">PROMO</span>}
+                              {row.label}
+                            </span>
+                            <span className="tnum shrink-0 font-black">{money(row.amount)}</span>
+                          </div>
+                          {row.contents.map((part, i) => (
+                            <p key={i} className="mt-1 text-sm font-semibold text-ink-2">{part}</p>
+                          ))}
+                        </li>
+                      ))}
+                    </SaleDialog>
+                  </li>
+                );
+              })}
             </ul>
           )}
 

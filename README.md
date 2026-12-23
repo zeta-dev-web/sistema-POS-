@@ -16,27 +16,28 @@ La decisión central de este corte: **el cobro por transferencia se confirma a m
 | Cobro por transferencia con confirmación manual y auditoría | ✅ |
 | Comprobante en pantalla + impresión | ✅ |
 | Cola offline (localStorage) con reintento automático | ✅ |
-| PWA instalable + pantalla de cobro guardada para abrir sin internet | ✅ |
+| PWA instalable + cobro sin conexión con la caja abierta | ✅ |
 | Hora real del cobro guardada (se asienta bien al reconectar) | ✅ |
 | Botón de sincronización con detalle de ventas pendientes | ✅ |
 | Caja: apertura automática con la primera venta, cierre manual | ✅ |
 | Reporte de ventas con filtros por fecha y medio de pago | ✅ |
-| Login / roles / permisos | ⛔ pendiente |
+| Login exclusivo del administrador | ✅ |
 | QR dinámico de Mercado Pago + webhook | ⛔ pendiente (Fase 4) |
 | Conciliación nocturna contra el extracto de MP | ⛔ pendiente (Fase 5) |
 
 ## Cómo levantarlo
 
-Requiere Node 22+ y una base PostgreSQL accesible, por ejemplo Neon.
+Requiere Node 22+, pnpm y PostgreSQL. En producción, la app y PostgreSQL corren en la VPS; la base queda accesible solo por loopback.
 
 ```bash
 # 1. Dependencias y variables de entorno
 pnpm install
 Copy-Item .env.example .env # en PowerShell
-# Editá .env con la URL de conexión de Neon; no la subas al repositorio.
+# En la VPS, configurá DATABASE_URL para PostgreSQL local; no subas .env al repositorio.
 
 # 2. Tablas y datos de ejemplo
 pnpm db:push
+# Definí POS_ADMIN_PASSWORD en el entorno antes del primer seed. Usuario: administrador.
 pnpm db:seed
 # Opcional: catálogo de 50 productos de ejemplo
 pnpm db:seed:products
@@ -66,7 +67,7 @@ Productos → COBRAR → TRANSFERENCIA
 
 La pantalla muestra el monto exacto, el alias y el CVU, sin botones de copiar: son datos para leerle al cliente o mostrarle, no para pegar en otro lado.
 
-La venta guarda `transferConfirmedBy` y `transferConfirmedAt`. Hoy el confirmador es el usuario `OWNER` porque todavía no hay login; cuando entre la autenticación se usa la sesión real sin tocar el modelo.
+La venta guarda `transferConfirmedBy` y `transferConfirmedAt`. El confirmador es el administrador autenticado.
 
 ## Mostrador (pantalla de cobro)
 
@@ -118,7 +119,7 @@ La home no muestra la grilla de productos: el mostrador es un buscador grande y 
 
 ## Offline
 
-El carrito y la cola de ventas viven en `localStorage`. La app, además, es una PWA: se instala y la pantalla de cobro abre sin internet.
+El carrito y la cola de ventas viven en `localStorage`. Se puede seguir cobrando sin conexión con la caja abierta. Abrirla requiere validar la sesión por internet.
 
 1. Si no hay red al confirmar, la venta se guarda en `pos.outbox.v1` con la **hora real del cobro** y el ticket sale como **VENTA GUARDADA**.
 2. La venta guardada se asienta con su hora, no con la hora en que se sincronizó: el día del reporte y el turno de caja quedan donde corresponde.
@@ -128,9 +129,7 @@ El carrito y la cola de ventas viven en `localStorage`. La app, además, es una 
 ## PWA
 
 - **Instalable**: el manifest está en `/manifest.webmanifest` (`app/manifest.ts`) con los íconos de `public/icons/`. Desde el celular se agrega a la pantalla de inicio y abre en pantalla completa (`standalone`).
-- **Service worker** (`public/sw.js`): guarda el HTML de la caja y los archivos JS/CSS que necesita, así con el servidor inalcanzable la pantalla de cobro abre igual y las ventas se encolan. No cachea datos ni acciones: todo lo que escribe va al servidor.
-- **Navegación**: primero red (con 5 s de espera), después la copia guardada y, si la pantalla no estaba guardada, una página simple con `IR A COBRAR`.
-- **Actualizaciones**: al desplegar, subir `VERSION` en `public/sw.js`. En la próxima visita se borra la caché vieja y se guarda todo de nuevo; si no se sube, los equipos pueden quedar con la versión anterior.
+- El service worker solo guarda archivos públicos. La sesión se valida al abrir la aplicación.
 - **Íconos**: se regeneran con `node scripts/make-icons.mjs` (usa `sharp`, que ya viene con Next).
 - En desarrollo el service worker no se registra (y se desregistra si había uno) para no servir HTML viejo mientras se programa.
 
@@ -166,13 +165,13 @@ lib/
   outbox.ts           cola de ventas sin enviar (+ aviso de cambios)
   sync.ts             estado global, reintentos y envío de la cola
 public/
-  sw.js               service worker (caché de la caja y apertura offline)
+  sw.js               service worker (caché de recursos públicos)
   icons/              íconos de la PWA
 scripts/
   make-icons.mjs      regenera los íconos PNG desde el SVG
 prisma/
   schema.prisma       Tenant, User, Product, Sale, SaleItem, StockMovement, CashSession
-  seed.ts             ALMACEN + administrador y vendedor, sin productos
+  seed.ts             ALMACEN + administrador, sin productos
   seed-products.sql   Catálogo opcional de 50 productos de ejemplo
 ```
 
@@ -206,3 +205,11 @@ prisma/
 5. **Conciliación nocturna** contra `POST /v1/account/settlement_report`, cruzando monto + ventana de ±30 min, marcando `DIFERENCIA` lo ambiguo.
 
 > Ojo con la conciliación: el CSV de Mercado Pago **no trae referencia de la venta**. Dos ventas del mismo monto en la misma franja son indistinguibles. El cruce automático confirma el total del día, no la venta individual; los casos ambiguos tienen que quedar para revisión humana.
+
+## Promociones
+
+Con `DATABASE_URL` apuntando al PostgreSQL del POS, ejecutar `pnpm db:push` antes de iniciar la nueva versión y `pnpm build` para compilar. No requiere volver a cargar el seed.
+
+Dar de alta los productos en Stock. En Promociones, crear una oferta y activarla o pausarla manualmente. El precio especial y el porcentaje admiten kilos. Los grupos, combos y precios mayoristas usan unidades. Los atajos 2×1 y 3×2 fijan el precio del grupo según el precio actual.
+
+La caja elige el menor total sin reutilizar unidades. Los grupos se repiten y los sobrantes pueden recibir otra oferta. El mayorista aplica a todas las unidades asignadas si alcanzan el mínimo. Cada combo descuenta el stock de sus componentes. Las ventas pendientes conservan la versión de precios usada al cobrar.

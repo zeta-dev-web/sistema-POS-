@@ -216,6 +216,14 @@ body::before {
     color: #000 !important;
     box-shadow: none !important;
   }
+  body:has(> .sale-reprint) > :not(.sale-reprint),
+  body:has(> .sale-reprint) dialog::backdrop {
+    display: none !important;
+  }
+  body > .sale-reprint {
+    display: block !important;
+    position: static !important;
+  }
   .no-print {
     display: none !important;
   }
