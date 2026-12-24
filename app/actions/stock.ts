@@ -126,7 +126,9 @@ export async function updateProduct(_prev: FormState, formData: FormData): Promi
   const parsed = parseProduct(formData);
   if ("error" in parsed) return parsed;
 
-  const existing = await prisma.product.findFirst({ where: { id, tenantId: tenant.id } });
+  const existing = await prisma.product.findFirst({
+    where: { id, tenantId: tenant.id, deletedAt: null },
+  });
   if (!existing) return { error: "Ese producto no existe." };
 
   try {
@@ -170,7 +172,9 @@ export async function adjustStock(_prev: FormState, formData: FormData): Promise
   if (quantity === null || quantity <= 0) return { error: "Poné una cantidad mayor a cero." };
   if (quantity > 999_999) return { error: "Esa cantidad es demasiado grande." };
 
-  const product = await prisma.product.findFirst({ where: { id, tenantId: tenant.id } });
+  const product = await prisma.product.findFirst({
+    where: { id, tenantId: tenant.id, deletedAt: null },
+  });
   if (!product) return { error: "Ese producto no existe." };
 
   const current = Number(product.stock);
@@ -217,12 +221,59 @@ export async function toggleProductActive(formData: FormData): Promise<void> {
   const id = text(formData, "productId", 40);
   const active = text(formData, "active", 5) === "true";
 
-  const product = await prisma.product.findFirst({ where: { id, tenantId: tenant.id } });
+  const product = await prisma.product.findFirst({
+    where: { id, tenantId: tenant.id, deletedAt: null },
+  });
   if (!product) return;
 
   await prisma.product.update({ where: { id }, data: { active } });
 
   revalidatePath("/stock");
   revalidatePath(`/stock/${id}`);
+  revalidatePath("/");
   redirect("/stock?ok=estado");
+}
+
+/**
+ * Baja definitiva (lógica). El producto deja de existir para el catálogo,
+ * ventas nuevas, alertas y promociones, pero se conserva la fila para que el
+ * historial de ventas siga intacto. Libera el código de barras para poder
+ * volver a cargarlo como producto nuevo cuando haga falta.
+ */
+export async function deleteProduct(formData: FormData): Promise<void> {
+  const user = await requireAdmin();
+  const { tenant } = user;
+  if (!tenant) return;
+
+  const id = text(formData, "productId", 40);
+  if (!id) return;
+
+  const product = await prisma.product.findFirst({
+    where: { id, tenantId: tenant.id, deletedAt: null },
+  });
+  if (!product) return;
+
+  await prisma.$transaction(async (tx) => {
+    await tx.product.update({
+      where: { id },
+      data: {
+        deletedAt: new Date(),
+        active: false,
+        barcode: null,
+      },
+    });
+    await tx.promotion.updateMany({
+      where: {
+        tenantId: tenant.id,
+        archived: false,
+        parts: { some: { productId: id } },
+      },
+      data: { archived: true, active: false },
+    });
+  });
+
+  revalidatePath("/stock");
+  revalidatePath("/promociones");
+  revalidatePath("/");
+  redirect("/stock?ok=eliminado");
 }

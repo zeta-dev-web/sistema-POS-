@@ -14,7 +14,7 @@ export async function getLowStockAlerts(): Promise<LowStockItem[]> {
 
 
   const products = await prisma.product.findMany({
-    where: { tenantId: tenant.id, active: true },
+    where: { tenantId: tenant.id, active: true, deletedAt: null },
     orderBy: { name: "asc" },
   });
 

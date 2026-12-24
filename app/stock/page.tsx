@@ -13,6 +13,7 @@ const OK_MESSAGES: Record<string, string> = {
   alta: "Producto creado.",
   editado: "Cambios guardados.",
   estado: "Estado del producto actualizado.",
+  eliminado: "Producto eliminado.",
 };
 
 export default async function StockPage({
@@ -33,7 +34,7 @@ export default async function StockPage({
 
 
   const products = await prisma.product.findMany({
-    where: { tenantId: tenant.id },
+    where: { tenantId: tenant.id, deletedAt: null },
     orderBy: [{ active: "desc" }, { name: "asc" }],
   });
 

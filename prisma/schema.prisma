@@ -108,6 +108,8 @@ model Product {
   stock       Decimal  @default(0) @db.Decimal(12, 3)
   minStock    Decimal  @default(0) @db.Decimal(12, 3)
   active      Boolean  @default(true)
+  /// Baja definitiva (lógica): se oculta del catálogo y libera el código de barras.
+  deletedAt   DateTime?
   updatedAt   DateTime @updatedAt // cursor para sync offline
 
   items SaleItem[]

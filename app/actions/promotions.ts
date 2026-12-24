@@ -43,7 +43,7 @@ export async function saveOffer(
     )
       return invalid;
     const products = await prisma.product.findMany({
-      where: { tenantId, id: { in: parts.map((c) => c.productId) } },
+      where: { tenantId, id: { in: parts.map((c) => c.productId) }, deletedAt: null },
     });
     if (products.length !== parts.length) return invalid;
     if (

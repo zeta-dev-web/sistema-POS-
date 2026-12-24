@@ -13,7 +13,7 @@ export default async function Page({
   const tenantId = user.tenant.id;
   const [offers, products, params] = await Promise.all([
     loadOffers(tenantId),
-    prisma.product.findMany({ where: { tenantId }, orderBy: { name: "asc" } }),
+    prisma.product.findMany({ where: { tenantId, deletedAt: null }, orderBy: { name: "asc" } }),
     searchParams,
   ]);
   return (

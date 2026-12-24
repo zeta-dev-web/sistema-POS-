@@ -12,7 +12,7 @@ export default async function CajaPage() {
   const { tenant } = user;
   try {
     const products = await prisma.product.findMany({
-      where: { tenantId: tenant.id, active: true },
+      where: { tenantId: tenant.id, active: true, deletedAt: null },
       orderBy: { name: "asc" },
     });
 

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { toggleProductActive } from "@/app/actions/stock";
 import { AppHeader } from "@/components/app-header";
+import { DeleteProductButton } from "@/components/stock/delete-product";
 import { ProductForm } from "@/components/stock/product-form";
 import { StockAdjustForm } from "@/components/stock/stock-adjust-form";
 import { humanDate, humanTime } from "@/lib/dates";
@@ -40,7 +41,9 @@ export default async function EditarProductoPage({
   const { tenant } = user;
 
 
-  const product = await prisma.product.findFirst({ where: { id, tenantId: tenant.id } });
+  const product = await prisma.product.findFirst({
+    where: { id, tenantId: tenant.id, deletedAt: null },
+  });
   if (!product) notFound();
 
   const totalMovements = await prisma.stockMovement.count({
@@ -208,6 +211,17 @@ export default async function EditarProductoPage({
                   {product.active ? "DAR DE BAJA" : "REACTIVAR PRODUCTO"}
                 </button>
               </form>
+            </section>
+
+            <section className="chunky rounded-2xl bg-white p-5">
+              <h3 className="mb-2 text-sm font-black tracking-[0.18em] text-ink-2 uppercase">
+                Eliminar
+              </h3>
+              <p className="mb-3 text-xs font-semibold text-ink-2">
+                Lo borra definitivamente del catálogo. Si después lo querés de
+                nuevo, se carga como producto nuevo con el mismo nombre.
+              </p>
+              <DeleteProductButton productId={product.id} name={product.name} />
             </section>
           </div>
         </div>

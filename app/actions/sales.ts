@@ -92,7 +92,7 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
   }
 
   const products = await prisma.product.findMany({
-    where: { tenantId: tenant.id, id: { in: [...requested.keys()] } },
+    where: { tenantId: tenant.id, id: { in: [...requested.keys()] }, deletedAt: null },
   });
 
   if (products.length !== requested.size) return bad("Un producto ya no existe. Volvé a cargarlo.");
@@ -102,7 +102,7 @@ export async function registerSale(payload: SalePayload): Promise<SaleResult> {
     : null;
   if (payload.offline && payload.catalogId && !historical) return bad("No se encontró el catálogo del cobro. Revisá la venta pendiente.");
   const catalog = historical ? {id:historical.id,...(historical.data as Catalog)}
-    : await catalogFor(tenant.id,await prisma.product.findMany({where:{tenantId:tenant.id,active:true},select:{id:true,price:true,unit:true}}));
+    : await catalogFor(tenant.id,await prisma.product.findMany({where:{tenantId:tenant.id,active:true,deletedAt:null},select:{id:true,price:true,unit:true}}));
   if (products.some(p=>!Object.hasOwn(catalog.prices,p.id) || (p.unit==="UNIT" && !Number.isInteger(requested.get(p.id))) || requested.get(p.id)!>MAX_QUANTITY))
     return bad("Producto inactivo o cantidad inválida.");
   const lines = products.map((product) => {
